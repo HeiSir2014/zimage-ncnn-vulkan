@@ -1,6 +1,7 @@
 // zimage implemented with ncnn library
 
 #include "zimage.h"
+#include "quant_gemm.h"
 
 #if _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -417,6 +418,7 @@ int TextEncoder::load(const path_t& model, const ncnn::Option& opt)
     modelpath = sanitize_filepath(modelpath);
 
     text_encoder.opt = opt;
+    qwenimage::register_quant_gemm_layer(text_encoder);
     text_encoder.load_param(parampath.c_str());
     text_encoder.load_model(modelpath.c_str());
 
@@ -542,6 +544,7 @@ int ContextRefiner::load(const path_t& model, const ncnn::Option& opt)
     modelpath = sanitize_filepath(modelpath);
 
     context_refiner.opt = opt;
+    qwenimage::register_quant_gemm_layer(context_refiner);
     context_refiner.load_param(parampath.c_str());
     context_refiner.load_model(modelpath.c_str());
 
@@ -659,6 +662,7 @@ int NoiseRefiner::load(const path_t& model, const ncnn::Option& opt)
     modelpath = sanitize_filepath(modelpath);
 
     noise_refiner.opt = opt;
+    qwenimage::register_quant_gemm_layer(noise_refiner);
     noise_refiner.load_param(parampath.c_str());
     noise_refiner.load_model(modelpath.c_str());
 
@@ -697,6 +701,7 @@ int UnifiedRefiner::load(const path_t& model, const ncnn::Option& opt)
     modelpath = sanitize_filepath(modelpath);
 
     unified_refiner.opt = opt;
+    qwenimage::register_quant_gemm_layer(unified_refiner);
     unified_refiner.load_param(parampath.c_str());
     unified_refiner.load_model(modelpath.c_str());
 

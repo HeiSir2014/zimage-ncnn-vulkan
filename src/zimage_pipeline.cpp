@@ -93,6 +93,7 @@ int ZImagePipeline::load()
     opt.use_fp16_arithmetic = false;
     opt.use_bf16_packed = true;
     opt.use_bf16_storage = true;
+    opt.use_cooperative_matrix = false;
     // opt.use_mapped_model_loading = true;
 
     // disable winograd for reducing vae vram usage
