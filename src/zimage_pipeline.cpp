@@ -4,10 +4,99 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
+#include <algorithm>
+#include <cmath>
+#include <string>
 #include <vector>
+#if _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include "image_io.h"
+
+static const float kFluxLatentRgb[16][3] = {
+    { -0.0346f,  0.0244f,  0.0681f }, {  0.0034f,  0.0210f,  0.0687f },
+    {  0.0275f, -0.0668f, -0.0433f }, { -0.0174f,  0.0160f,  0.0617f },
+    {  0.0859f,  0.0721f,  0.0329f }, {  0.0004f,  0.0383f,  0.0115f },
+    {  0.0405f,  0.0861f,  0.0915f }, { -0.0236f, -0.0185f, -0.0259f },
+    { -0.0245f,  0.0250f,  0.1180f }, {  0.1008f,  0.0755f, -0.0421f },
+    { -0.0515f,  0.0201f,  0.0011f }, {  0.0428f, -0.0012f, -0.0036f },
+    {  0.0817f,  0.0765f,  0.0749f }, { -0.1264f, -0.0522f, -0.1103f },
+    { -0.0280f, -0.0881f, -0.0499f }, { -0.1262f, -0.0982f, -0.0778f },
+};
+static const float kFluxLatentRgbBias[3] = { -0.0329f, -0.0718f, -0.0851f };
+
+static void write_zimage_preview(int step_idx, int total_steps, float sigma_next, const ncnn::Mat& x,
+    const ncnn::Mat& velocity, int lat_w, int lat_h)
+{
+    const char* env = std::getenv("ZIMAGE_PREVIEW_DIR");
+    if (!env || !env[0])
+        env = std::getenv("NCNN_PREVIEW_DIR");
+    if (!env || !env[0] || lat_w <= 0 || lat_h <= 0)
+        return;
+    ncnn::Mat x0_patch = x.clone();
+    const int total = x0_patch.total();
+    for (int i = 0; i < total; i++)
+        x0_patch[i] = x[i] + sigma_next * velocity[i];
+    ncnn::Mat lat(lat_w, lat_h, 16);
+    ZImage::unpatchify(x0_patch, lat);
+    ncnn::Mat low_rgb(lat_w, lat_h, 3);
+    for (int y = 0; y < lat_h; y++)
+        for (int x0 = 0; x0 < lat_w; x0++)
+        {
+            float r = kFluxLatentRgbBias[0], g = kFluxLatentRgbBias[1], b = kFluxLatentRgbBias[2];
+            for (int c = 0; c < 16; c++)
+            {
+                const float v = lat.channel(c).row(y)[x0];
+                r += v * kFluxLatentRgb[c][0];
+                g += v * kFluxLatentRgb[c][1];
+                b += v * kFluxLatentRgb[c][2];
+            }
+            const float rr = std::max(0.f, std::min(1.f, r * 0.5f + 0.5f)) * 255.f;
+            const float gg = std::max(0.f, std::min(1.f, g * 0.5f + 0.5f)) * 255.f;
+            const float bb = std::max(0.f, std::min(1.f, b * 0.5f + 0.5f)) * 255.f;
+            low_rgb.channel(0).row(y)[x0] = rr;
+            low_rgb.channel(1).row(y)[x0] = gg;
+            low_rgb.channel(2).row(y)[x0] = bb;
+        }
+    ncnn::Mat up_rgb;
+    ncnn::resize_bilinear(low_rgb, up_rgb, lat_w * 2, lat_h * 2);
+    ncnn::Mat packed(up_rgb.w, up_rgb.h, (size_t)3u, 3);
+#if _WIN32
+    up_rgb.to_pixels((unsigned char*)packed.data, ncnn::Mat::PIXEL_RGB2BGR);
+#else
+    up_rgb.to_pixels((unsigned char*)packed.data, ncnn::Mat::PIXEL_RGB);
+#endif
+    char fname[64];
+    std::snprintf(fname, sizeof(fname), "step_%02d.png", step_idx);
+    const std::string dir_s(env);
+    const std::string sep = (!dir_s.empty() && (dir_s.back() == '/' || dir_s.back() == '\\')) ? "" : "/";
+    const std::string step_s = dir_s + sep + fname;
+    const std::string tmp_s = dir_s + sep + "latest.tmp.png";
+    const std::string latest_s = dir_s + sep + "latest.png";
+#if _WIN32
+    const path_t step_p(step_s.begin(), step_s.end());
+    const path_t tmp_p(tmp_s.begin(), tmp_s.end());
+    const path_t latest_p(latest_s.begin(), latest_s.end());
+#else
+    const path_t step_p = step_s;
+    const path_t tmp_p = tmp_s;
+    const path_t latest_p = latest_s;
+#endif
+    ImageIO::save_image(step_p, packed, 0, 1);
+    if (ImageIO::save_image(tmp_p, packed, 0, 1))
+    {
+#if _WIN32
+        MoveFileExW(tmp_p.c_str(), latest_p.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+        std::rename(tmp_p.c_str(), latest_p.c_str());
+#endif
+    }
+    fprintf(stderr, "[PREVIEW] step=%d/%d path=%s\n", step_idx, total_steps, step_s.c_str());
+}
 
 static path_t get_control_tile_model_dir(const path_t& model)
 {
@@ -542,6 +631,7 @@ int ZImagePipeline::generate() const
                         x[i] = x[i] - dt * unified_final[i];
                     }
                 }
+                write_zimage_preview(z + 1, steps, sigmas[z + 1], x, unified_final, latents[b].w, latents[b].h);
 
                 if (batch > 1)
                 {
