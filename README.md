@@ -1,5 +1,7 @@
 # Z-Image ncnn Vulkan
 
+> **Part of [ncnn-image-studio](https://github.com/HeiSir2014/ncnn-image-studio)** — Zero-Python local AI Image, Video & Speech Studio powered by `ncnn-vulkan` + Rust + Bun.
+
 :exclamation: :exclamation: :exclamation: This software is in the early development stage, it may bite your cat
 
 ![CI](https://github.com/nihui/zimage-ncnn-vulkan/workflows/CI/badge.svg)
